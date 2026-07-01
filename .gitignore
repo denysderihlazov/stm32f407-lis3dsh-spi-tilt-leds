@@ -1,0 +1,25 @@
+# Build output
+Debug/
+Release/
+
+# Build files
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+*.o
+*.d
+*.su
+*.cyclo
+
+# STM32CubeIDE local settings
+.settings/
+.metadata/
+
+# Launch/debug local configs
+*.launch
+
+# OS files
+.DS_Store
+Thumbs.db
