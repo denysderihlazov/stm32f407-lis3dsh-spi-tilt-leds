@@ -31,7 +31,17 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define LIS3DSH_WHO_AM_I     0x0F
+#define LIS3DSH_CTRL_REG4    0x20
 
+#define LIS3DSH_OUT_X_L      0x28
+#define LIS3DSH_OUT_X_H      0x29
+#define LIS3DSH_OUT_Y_L      0x2A
+#define LIS3DSH_OUT_Y_H      0x2B
+
+#define LIS3DSH_READ          0x80
+
+#define TILT_THRESHOLD        4000
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -43,7 +53,9 @@
 SPI_HandleTypeDef hspi1;
 
 /* USER CODE BEGIN PV */
-
+static uint8_t who_am_i;
+static int16_t accel_x;
+static int16_t accel_y;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -51,12 +63,139 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_SPI1_Init(void);
 /* USER CODE BEGIN PFP */
-
+static void LIS3DSH_WriteRegister(uint8_t reg, uint8_t value);
+static uint8_t LIS3DSH_ReadRegister(uint8_t reg);
+static void LIS3DSH_Init(void);
+static int16_t LIS3DSH_ReadAxis(uint8_t reg_l);
+static void LEDs_Off(void);
+static void LED_UpdateDirection(int16_t x, int16_t y);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+static void LIS3DSH_WriteRegister(uint8_t reg, uint8_t value)
+{
+    uint8_t data[2];
 
+    data[0] = reg;
+    data[1] = value;
+
+    HAL_GPIO_WritePin(LIS3DSH_CS_GPIO_Port,
+                      LIS3DSH_CS_Pin,
+                      GPIO_PIN_RESET);
+
+    HAL_SPI_Transmit(&hspi1, data, 2, HAL_MAX_DELAY);
+
+    HAL_GPIO_WritePin(LIS3DSH_CS_GPIO_Port,
+                      LIS3DSH_CS_Pin,
+                      GPIO_PIN_SET);
+}
+
+
+static uint8_t LIS3DSH_ReadRegister(uint8_t reg)
+{
+    uint8_t tx[2];
+    uint8_t rx[2];
+
+    tx[0] = reg | LIS3DSH_READ;
+    tx[1] = 0x00;
+
+    HAL_GPIO_WritePin(LIS3DSH_CS_GPIO_Port,
+                      LIS3DSH_CS_Pin,
+                      GPIO_PIN_RESET);
+
+    HAL_SPI_TransmitReceive(&hspi1,
+                            tx,
+                            rx,
+                            2,
+                            HAL_MAX_DELAY);
+
+    HAL_GPIO_WritePin(LIS3DSH_CS_GPIO_Port,
+                      LIS3DSH_CS_Pin,
+                      GPIO_PIN_SET);
+
+    return rx[1];
+}
+
+
+static void LIS3DSH_Init(void)
+{
+    /*
+     * ODR = 100 Hz
+     * BDU = 1
+     * XYZ enabled
+     */
+    LIS3DSH_WriteRegister(LIS3DSH_CTRL_REG4, 0x6F);
+}
+
+
+static int16_t LIS3DSH_ReadAxis(uint8_t reg_l)
+{
+    uint8_t low;
+    uint8_t high;
+
+    low  = LIS3DSH_ReadRegister(reg_l);
+    high = LIS3DSH_ReadRegister(reg_l + 1);
+
+    return (int16_t)(((uint16_t)high << 8) | low);
+}
+
+
+static void LEDs_Off(void)
+{
+    HAL_GPIO_WritePin(GPIOD,
+                      LD_GREEN_Pin |
+                      LD_ORANGE_Pin |
+                      LD_RED_Pin |
+                      LD_BLUE_Pin,
+                      GPIO_PIN_RESET);
+}
+
+
+static void LED_UpdateDirection(int16_t x, int16_t y)
+{
+    LEDs_Off();
+
+    int32_t abs_x = (x >= 0) ? x : -(int32_t)x;
+    int32_t abs_y = (y >= 0) ? y : -(int32_t)y;
+
+    if ((abs_x <= TILT_THRESHOLD) &&
+        (abs_y <= TILT_THRESHOLD))
+    {
+        return;
+    }
+
+    if (abs_y > abs_x)
+    {
+        if (y > 0)
+        {
+            HAL_GPIO_WritePin(GPIOD,
+                              LD_ORANGE_Pin,
+                              GPIO_PIN_SET);
+        }
+        else
+        {
+            HAL_GPIO_WritePin(GPIOD,
+                              LD_BLUE_Pin,
+                              GPIO_PIN_SET);
+        }
+    }
+    else
+    {
+        if (x > 0)
+        {
+            HAL_GPIO_WritePin(GPIOD,
+                              LD_RED_Pin,
+                              GPIO_PIN_SET);
+        }
+        else
+        {
+            HAL_GPIO_WritePin(GPIOD,
+                              LD_GREEN_Pin,
+                              GPIO_PIN_SET);
+        }
+    }
+}
 /* USER CODE END 0 */
 
 /**
@@ -91,12 +230,43 @@ int main(void)
   MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
 
+  HAL_Delay(50);
+
+  for (uint8_t attempt = 0; attempt < 10; attempt++)
+  {
+      who_am_i = LIS3DSH_ReadRegister(LIS3DSH_WHO_AM_I);
+
+      if (who_am_i == 0x3F)
+      {
+          break;
+      }
+
+      HAL_Delay(10);
+  }
+
+  if (who_am_i != 0x3F)
+  {
+      while (1)
+      {
+          HAL_GPIO_TogglePin(GPIOD, LD_RED_Pin);
+          HAL_Delay(200);
+      }
+  }
+
+  LIS3DSH_Init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+      accel_x = LIS3DSH_ReadAxis(LIS3DSH_OUT_X_L);
+      accel_y = LIS3DSH_ReadAxis(LIS3DSH_OUT_Y_L);
+
+      LED_UpdateDirection(accel_x, accel_y);
+
+      HAL_Delay(20);
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
