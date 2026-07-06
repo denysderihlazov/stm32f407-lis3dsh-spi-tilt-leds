@@ -1,282 +1,268 @@
-\# STM32F407 LIS3DSH SPI Tilt LEDs
-
-
+# STM32F407 LIS3DSH SPI Tilt LEDs
 
 Bare Metal Training project for the STM32F407 Discovery board.
 
+The application reads raw X-axis and Y-axis acceleration data from the onboard **LIS3DSH MEMS accelerometer** over **SPI1** and indicates board tilt direction using the four onboard LEDs.
 
+The optional LED brightness control is also implemented using **TIM4 hardware PWM**. The PWM duty cycle changes according to the measured tilt magnitude.
 
-The goal of this project is to read tilt information from the onboard LIS3DSH MEMS accelerometer using SPI and show the board direction using the four onboard LEDs.
+## Hardware
 
+* **MCU:** STM32F407VGT6
+* **Board:** STM32F407 Discovery
+* **Board revision:** MB997E
+* **Accelerometer:** LIS3DSH onboard MEMS sensor
+* **Logic analyzer:** Kingst LA2016
 
+## Interfaces
 
-\## Assignment Goal
-
-
-
-The application should:
-
-
-
-\* communicate with the onboard MEMS accelerometer using SPI
-
-\* continuously read raw X-axis and Y-axis acceleration data
-
-\* map the raw acceleration values to tilt direction
-
-\* turn on one of four Discovery LEDs depending on board tilt
-
-\* keep all LEDs off when the board is flat
-
-\* use a small dead-zone to avoid LED flickering
-
-\* provide logic analyzer traces for output verification
-
-\* include a video demonstration
-
-
-
-\## Hardware
-
-
-
-\* \*\*MCU:\*\* STM32F407VGT6
-
-\* \*\*Board:\*\* STM32F407 Discovery
-
-\* \*\*Board revision:\*\* MB997E
-
-\* \*\*Accelerometer:\*\* LIS3DSH onboard MEMS sensor
-
-\* \*\*Interface:\*\* SPI1
-
-\* \*\*Outputs:\*\* onboard Discovery LEDs
-
-\* \*\*Logic analyzer:\*\* Kingst LA2016
-
-
-
-\## SPI1 Configuration
-
-
-
-The LIS3DSH accelerometer is connected to SPI1.
-
-
+### SPI1 — LIS3DSH
 
 | STM32 Pin | Function |
-
 | --------- | -------- |
-
-| PA5 | SPI1\_SCK |
-
-| PA6 | SPI1\_MISO |
-
-| PA7 | SPI1\_MOSI |
-
-| PE3 | LIS3DSH\_CS |
-
-
+| PA5 | SPI1_SCK |
+| PA6 | SPI1_MISO |
+| PA7 | SPI1_MOSI |
+| PE3 | LIS3DSH_CS |
 
 SPI settings:
 
-
-
 ```text
-
 Mode: Full-Duplex Master
-
 Data size: 8-bit
-
 First bit: MSB first
-
 NSS: Software
-
 CPOL: High
-
 CPHA: 2 Edge
-
 Baud prescaler: 16
-
 ```
 
+The SPI configuration uses **SPI Mode 3**.
 
+### TIM4 — Onboard LED PWM
 
-The SPI configuration uses SPI Mode 3.
+| STM32 Pin | LED | TIM4 Channel |
+| --------- | --- | ------------ |
+| PD12 | Green | TIM4_CH1 |
+| PD13 | Orange | TIM4_CH2 |
+| PD14 | Red | TIM4_CH3 |
+| PD15 | Blue | TIM4_CH4 |
 
-
-
-\## LED Mapping
-
-
-
-The four onboard LEDs are used to show board tilt direction.
-
-
-
-| LED | STM32 Pin | Planned Direction |
-
-| --- | --------- | ----------------- |
-
-| GREEN | PD12 | Forward / Top |
-
-| RED | PD14 | Backward / Bottom |
-
-| ORANGE | PD13 | Left |
-
-| BLUE | PD15 | Right |
-
-
-
-The final direction mapping may be adjusted after checking the real X/Y axis orientation of the accelerometer.
-
-
-
-\## Project Structure
-
-
+TIM4 settings:
 
 ```text
-
-Core/                 STM32 application source code
-
-Drivers/              STM32 HAL and CMSIS drivers
-
-Libs/LIS3DSH/Inc/     LIS3DSH public header
-
-Libs/LIS3DSH/Src/     LIS3DSH driver source
-
-docs/logic\_analyzer/  logic analyzer captures
-
-docs/images/          screenshots
-
+Prescaler: 15
+Period: 999
+PWM mode: PWM mode 1
+PWM frequency: 1 kHz
 ```
 
+## LIS3DSH Configuration
 
+The application first reads the `WHO_AM_I` register.
 
-\## Planned LIS3DSH Driver API
-
-
-
-```c
-
-HAL\_StatusTypeDef LIS3DSH\_Init(SPI\_HandleTypeDef \*hspi);
-
-uint8\_t LIS3DSH\_ReadWhoAmI(void);
-
-
-
-HAL\_StatusTypeDef LIS3DSH\_ReadReg(uint8\_t reg, uint8\_t \*value);
-
-HAL\_StatusTypeDef LIS3DSH\_WriteReg(uint8\_t reg, uint8\_t value);
-
-
-
-HAL\_StatusTypeDef LIS3DSH\_ReadRaw(int16\_t \*x, int16\_t \*y, int16\_t \*z);
-
-```
-
-
-
-\## Planned Control Logic
-
-
-
-The application will continuously read X and Y acceleration values.
-
-
-
-Expected behavior:
-
-
+Expected device ID:
 
 ```text
-
-Board tilted forward  -> GREEN LED ON
-
-Board tilted backward -> RED LED ON
-
-Board tilted left     -> ORANGE LED ON
-
-Board tilted right    -> BLUE LED ON
-
-Board flat            -> all LEDs OFF
-
+Register address: 0x0F
+Expected value:   0x3F
 ```
 
+The accelerometer is configured through `CTRL_REG4`:
 
+```text
+CTRL_REG4 = 0x6F
+```
 
-A small dead-zone will be used around the flat position to avoid flickering.
+Configuration:
 
+```text
+ODR: 100 Hz
+BDU: enabled
+X axis: enabled
+Y axis: enabled
+Z axis: enabled
+```
 
+Raw acceleration registers used by the application:
 
-\## Logic Analyzer Verification
+```text
+OUT_X_L = 0x28
+OUT_X_H = 0x29
+OUT_Y_L = 0x2A
+OUT_Y_H = 0x2B
+```
 
+## Control Logic
 
+The application continuously reads the raw X-axis and Y-axis values.
 
-The LED output signals will be captured using the Kingst LA2016 logic analyzer.
+A dead-zone is used to keep all LEDs off when the board is approximately flat:
 
+```text
+TILT_THRESHOLD = 4000
+```
 
+The dominant axis is selected by comparing the absolute X and Y values.
 
-Planned connection:
+Current direction mapping:
 
+| Accelerometer condition | LED |
+| ----------------------- | --- |
+| Y > threshold | Orange |
+| Y < -threshold | Blue |
+| X > threshold | Red |
+| X < -threshold | Green |
+| X and Y inside dead-zone | All LEDs OFF |
 
+Only one direction LED is active at a time.
+
+## PWM Brightness Control
+
+LED brightness changes according to the tilt magnitude.
+
+The dominant-axis magnitude is mapped from:
+
+```text
+4000 ... 16000
+```
+
+to the TIM4 compare range:
+
+```text
+0 ... 1000
+```
+
+Behavior:
+
+```text
+small tilt  -> low PWM duty cycle  -> dim LED
+medium tilt -> medium duty cycle   -> brighter LED
+large tilt  -> high PWM duty cycle -> bright LED
+```
+
+Values above `TILT_MAX` are limited to the maximum PWM duty cycle.
+
+## Project Structure
+
+```text
+Core/                   STM32 application source code
+Drivers/                STM32 HAL and CMSIS drivers
+docs/                   KingstVIS logic analyzer captures
+Workshop6.ioc           STM32CubeMX configuration
+```
+
+## Logic Analyzer Verification
+
+Signals were captured using a **Kingst LA2016** logic analyzer and saved in the native **KingstVIS `.kvdat` format**.
+
+KingstVIS can be downloaded from the official Kingst website:
+
+```text
+https://www.qdkingst.com/en/download
+```
+
+The saved capture files can be opened in KingstVIS for offline analysis.
+
+### SPI Communication
+
+Logic analyzer connection:
 
 | LA Channel | STM32 Pin | Signal |
-
 | ---------- | --------- | ------ |
-
-| CH0 | PD12 | GREEN LED |
-
-| CH1 | PD13 | ORANGE LED |
-
-| CH2 | PD14 | RED LED |
-
-| CH3 | PD15 | BLUE LED |
-
+| CH0 | PA5 | SPI1_SCK |
+| CH1 | PE3 | LIS3DSH_CS |
+| CH2 | PA7 | SPI1_MOSI |
+| CH3 | PA6 | SPI1_MISO |
 | GND | GND | Ground |
 
+KingstVIS SPI analyzer settings:
 
+```text
+MOSI: CH2
+MISO: CH3
+SCLK: CH0
+SCS:  CH1
 
-The trace should show output changes when the board is tilted in different directions.
+MSB First
+8 Bits per Transfer
+CPOL = 1
+CPHA = 1
+Enable line Active Low
+```
 
+Observed cyclic read commands include:
 
+```text
+0xA8 -> OUT_X_L read
+0xA9 -> OUT_X_H read
+0xAA -> OUT_Y_L read
+0xAB -> OUT_Y_H read
+```
 
-\## Status
+The corresponding MISO bytes contain the raw accelerometer output data.
 
+### PWM LED Outputs
 
+Logic analyzer connection:
+
+| LA Channel | STM32 Pin | LED | TIM4 Channel |
+| ---------- | --------- | --- | ------------ |
+| CH0 | PD12 | Green | TIM4_CH1 |
+| CH1 | PD13 | Orange | TIM4_CH2 |
+| CH2 | PD14 | Red | TIM4_CH3 |
+| CH3 | PD15 | Blue | TIM4_CH4 |
+| GND | GND | Ground | - |
+
+The capture shows that:
+
+* different LED channels become active for different board tilt directions
+* all LED outputs are inactive inside the dead-zone
+* the PWM duty cycle changes according to the tilt magnitude
+
+## Logic Analyzer Files
+
+KingstVIS capture files:
+
+```text
+docs/
+├── SPI.kvdat
+└── led_pwm_tilt_control.kvdat
+```
+
+Files:
+
+* `SPI.kvdat` — continuous LIS3DSH X/Y register reads over SPI1
+* `led_pwm_tilt_control.kvdat` — TIM4 PWM LED outputs during board tilt
+
+## Status
 
 Implemented:
 
+* LIS3DSH communication over SPI1
+* `WHO_AM_I` verification
+* LIS3DSH initialization
+* continuous raw X/Y acceleration reading
+* dead-zone around the flat position
+* dominant-axis tilt direction detection
+* four-direction onboard LED indication
+* TIM4 hardware PWM
+* LED brightness control according to tilt magnitude
+* SPI logic analyzer capture
+* PWM LED logic analyzer capture
+* GitHub repository
+* demo video
 
+## Demo Video
 
-\* new STM32CubeIDE project
+Video link:
 
-\* SPI1 configuration
+[STM32F407 LIS3DSH SPI Tilt LEDs with PWM Brightness Control](https://www.youtube.com/watch?v=pLOupcSk-8I)
 
-\* LIS3DSH chip select on PE3
+This video demonstrates:
 
-\* onboard LED GPIO outputs on PD12, PD13, PD14 and PD15
-
-\* SPI Mode 3 configuration
-
-
-
-TODO:
-
-
-
-\* add LIS3DSH driver library
-
-\* read and verify WHO\_AM\_I register
-
-\* configure accelerometer output data rate and scale
-
-\* read raw X/Y/Z acceleration data
-
-\* implement tilt direction logic
-
-\* capture logic analyzer trace
-
-\* record demo video
-
+* LIS3DSH acceleration data used for tilt direction detection
+* flat position with all LEDs off
+* four-direction LED indication
+* dead-zone behavior
+* LED brightness changing according to tilt magnitude using TIM4 PWM

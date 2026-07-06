@@ -49,6 +49,8 @@ extern "C" {
 
 /* USER CODE END EM */
 
+void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
+
 /* Exported functions prototypes ---------------------------------------------*/
 void Error_Handler(void);
 
@@ -59,14 +61,6 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define LIS3DSH_CS_Pin GPIO_PIN_3
 #define LIS3DSH_CS_GPIO_Port GPIOE
-#define LD_GREEN_Pin GPIO_PIN_12
-#define LD_GREEN_GPIO_Port GPIOD
-#define LD_ORANGE_Pin GPIO_PIN_13
-#define LD_ORANGE_GPIO_Port GPIOD
-#define LD_RED_Pin GPIO_PIN_14
-#define LD_RED_GPIO_Port GPIOD
-#define LD_BLUE_Pin GPIO_PIN_15
-#define LD_BLUE_GPIO_Port GPIOD
 
 /* USER CODE BEGIN Private defines */
 

@@ -42,6 +42,8 @@
 #define LIS3DSH_READ          0x80
 
 #define TILT_THRESHOLD        4000
+#define TILT_MAX              16000
+#define PWM_MAX               1000
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -51,6 +53,8 @@
 
 /* Private variables ---------------------------------------------------------*/
 SPI_HandleTypeDef hspi1;
+
+TIM_HandleTypeDef htim4;
 
 /* USER CODE BEGIN PV */
 static uint8_t who_am_i;
@@ -62,12 +66,14 @@ static int16_t accel_y;
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_SPI1_Init(void);
+static void MX_TIM4_Init(void);
 /* USER CODE BEGIN PFP */
 static void LIS3DSH_WriteRegister(uint8_t reg, uint8_t value);
 static uint8_t LIS3DSH_ReadRegister(uint8_t reg);
 static void LIS3DSH_Init(void);
 static int16_t LIS3DSH_ReadAxis(uint8_t reg_l);
 static void LEDs_Off(void);
+static uint32_t TiltToPWM(int32_t tilt);
 static void LED_UpdateDirection(int16_t x, int16_t y);
 /* USER CODE END PFP */
 
@@ -140,24 +146,43 @@ static int16_t LIS3DSH_ReadAxis(uint8_t reg_l)
     return (int16_t)(((uint16_t)high << 8) | low);
 }
 
-
 static void LEDs_Off(void)
 {
-    HAL_GPIO_WritePin(GPIOD,
-                      LD_GREEN_Pin |
-                      LD_ORANGE_Pin |
-                      LD_RED_Pin |
-                      LD_BLUE_Pin,
-                      GPIO_PIN_RESET);
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1, 0);
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, 0);
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, 0);
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_4, 0);
+}
+
+
+static uint32_t TiltToPWM(int32_t tilt)
+{
+    if (tilt <= TILT_THRESHOLD)
+    {
+        return 0;
+    }
+
+    if (tilt >= TILT_MAX)
+    {
+        return PWM_MAX;
+    }
+
+    return (uint32_t)(((tilt - TILT_THRESHOLD) * PWM_MAX) /
+                      (TILT_MAX - TILT_THRESHOLD));
 }
 
 
 static void LED_UpdateDirection(int16_t x, int16_t y)
 {
-    LEDs_Off();
+    int32_t abs_x;
+    int32_t abs_y;
+    int32_t tilt;
+    uint32_t pwm_value;
 
-    int32_t abs_x = (x >= 0) ? x : -(int32_t)x;
-    int32_t abs_y = (y >= 0) ? y : -(int32_t)y;
+    abs_x = (x >= 0) ? x : -(int32_t)x;
+    abs_y = (y >= 0) ? y : -(int32_t)y;
+
+    LEDs_Off();
 
     if ((abs_x <= TILT_THRESHOLD) &&
         (abs_y <= TILT_THRESHOLD))
@@ -167,32 +192,38 @@ static void LED_UpdateDirection(int16_t x, int16_t y)
 
     if (abs_y > abs_x)
     {
+        tilt = abs_y;
+        pwm_value = TiltToPWM(tilt);
+
         if (y > 0)
         {
-            HAL_GPIO_WritePin(GPIOD,
-                              LD_ORANGE_Pin,
-                              GPIO_PIN_SET);
+            __HAL_TIM_SET_COMPARE(&htim4,
+                                  TIM_CHANNEL_2,
+                                  pwm_value);
         }
         else
         {
-            HAL_GPIO_WritePin(GPIOD,
-                              LD_BLUE_Pin,
-                              GPIO_PIN_SET);
+            __HAL_TIM_SET_COMPARE(&htim4,
+                                  TIM_CHANNEL_4,
+                                  pwm_value);
         }
     }
     else
     {
+        tilt = abs_x;
+        pwm_value = TiltToPWM(tilt);
+
         if (x > 0)
         {
-            HAL_GPIO_WritePin(GPIOD,
-                              LD_RED_Pin,
-                              GPIO_PIN_SET);
+            __HAL_TIM_SET_COMPARE(&htim4,
+                                  TIM_CHANNEL_3,
+                                  pwm_value);
         }
         else
         {
-            HAL_GPIO_WritePin(GPIOD,
-                              LD_GREEN_Pin,
-                              GPIO_PIN_SET);
+            __HAL_TIM_SET_COMPARE(&htim4,
+                                  TIM_CHANNEL_1,
+                                  pwm_value);
         }
     }
 }
@@ -228,6 +259,7 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_SPI1_Init();
+  MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
 
   HAL_Delay(50);
@@ -246,14 +278,18 @@ int main(void)
 
   if (who_am_i != 0x3F)
   {
-      while (1)
-      {
-          HAL_GPIO_TogglePin(GPIOD, LD_RED_Pin);
-          HAL_Delay(200);
-      }
+      Error_Handler();
   }
 
   LIS3DSH_Init();
+
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1);
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2);
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_3);
+  HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_4);
+
+  LEDs_Off();
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -354,6 +390,77 @@ static void MX_SPI1_Init(void)
 }
 
 /**
+  * @brief TIM4 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM4_Init(void)
+{
+
+  /* USER CODE BEGIN TIM4_Init 0 */
+
+  /* USER CODE END TIM4_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+  TIM_OC_InitTypeDef sConfigOC = {0};
+
+  /* USER CODE BEGIN TIM4_Init 1 */
+
+  /* USER CODE END TIM4_Init 1 */
+  htim4.Instance = TIM4;
+  htim4.Init.Prescaler = 15;
+  htim4.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim4.Init.Period = 999;
+  htim4.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim4.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim4) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim4, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_Init(&htim4) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim4, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sConfigOC.OCMode = TIM_OCMODE_PWM1;
+  sConfigOC.Pulse = 0;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_4) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM4_Init 2 */
+
+  /* USER CODE END TIM4_Init 2 */
+  HAL_TIM_MspPostInit(&htim4);
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -373,22 +480,12 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LIS3DSH_CS_GPIO_Port, LIS3DSH_CS_Pin, GPIO_PIN_SET);
 
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOD, LD_GREEN_Pin|LD_ORANGE_Pin|LD_RED_Pin|LD_BLUE_Pin, GPIO_PIN_RESET);
-
   /*Configure GPIO pin : LIS3DSH_CS_Pin */
   GPIO_InitStruct.Pin = LIS3DSH_CS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LIS3DSH_CS_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : LD_GREEN_Pin LD_ORANGE_Pin LD_RED_Pin LD_BLUE_Pin */
-  GPIO_InitStruct.Pin = LD_GREEN_Pin|LD_ORANGE_Pin|LD_RED_Pin|LD_BLUE_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
